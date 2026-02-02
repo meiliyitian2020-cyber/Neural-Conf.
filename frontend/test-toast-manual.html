@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Toast Test</title>
+</head>
+<body>
+    <h1>Toast Notification Test</h1>
+    <button id="success-btn">Show Success Toast</button>
+    <button id="info-btn">Show Info Toast</button>
+    <button id="error-btn">Show Error Toast</button>
+    <button id="completion-btn">Show Loop Completion Toast</button>
+
+    <script type="module">
+        // Inline version of the toast utility for testing
+        const showToast = (message, type = 'info', duration = 3000) => {
+            const toast = document.createElement('div');
+            toast.textContent = message;
+            
+            const baseStyles = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                padding: 12px 20px;
+                border-radius: 8px;
+                box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+                z-index: 10000;
+                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                font-size: 14px;
+                font-weight: 500;
+                color: white;
+                max-width: 400px;
+                word-wrap: break-word;
+                opacity: 0;
+                transform: translateX(100%);
+                transition: all 0.3s ease-out;
+            `;
+            
+            const typeColors = {
+                success: '#34c759',
+                info: '#007aff', 
+                error: '#ff3b30'
+            };
+            
+            const backgroundColor = typeColors[type];
+            toast.style.cssText = baseStyles + `background: ${backgroundColor};`;
+            
+            if (!document.head.querySelector('style[data-toast-styles]')) {
+                const style = document.createElement('style');
+                style.textContent = `
+                    @keyframes slideIn {
+                        from { opacity: 0; transform: translateX(100%); }
+                        to { opacity: 1; transform: translateX(0); }
+                    }
+                    @keyframes slideOut {
+                        from { opacity: 1; transform: translateX(0); }
+                        to { opacity: 0; transform: translateX(100%); }
+                    }
+                `;
+                style.setAttribute('data-toast-styles', 'true');
+                document.head.appendChild(style);
+            }
+            
+            document.body.appendChild(toast);
+            
+            requestAnimationFrame(() => {
+                toast.style.animation = 'slideIn 0.3s ease-out forwards';
+            });
+            
+            setTimeout(() => {
+                toast.style.animation = 'slideOut 0.3s ease-in forwards';
+                setTimeout(() => {
+                    if (document.body.contains(toast)) {
+                        document.body.removeChild(toast);
+                    }
+                }, 300);
+            }, duration);
+        };
+
+        // Test buttons
+        document.getElementById('success-btn').addEventListener('click', () => {
+            showToast('Success message!', 'success');
+        });
+
+        document.getElementById('info-btn').addEventListener('click', () => {
+            showToast('Info message!', 'info');
+        });
+
+        document.getElementById('error-btn').addEventListener('click', () => {
+            showToast('Error message!', 'error');
+        });
+
+        document.getElementById('completion-btn').addEventListener('click', () => {
+            showToast('本轮对话循环已圆满结束', 'success');
+        });
+    </script>
+</body>
+</html>

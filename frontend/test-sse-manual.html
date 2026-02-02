@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SSE 状态同步测试</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            background: #f9f9f9;
+        }
+        .status {
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-weight: 500;
+            margin: 5px 0;
+        }
+        .status.success { background: #d4edda; color: #155724; }
+        .status.error { background: #f8d7da; color: #721c24; }
+        .status.info { background: #d1ecf1; color: #0c5460; }
+        button {
+            padding: 8px 16px;
+            margin: 5px;
+            border: none;
+            border-radius: 4px;
+            background: #007bff;
+            color: white;
+            cursor: pointer;
+        }
+        button:hover { background: #0056b3; }
+        button:disabled { background: #6c757d; cursor: not-allowed; }
+        #log {
+            background: #000;
+            color: #0f0;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            height: 200px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <h1>SSE 状态同步测试</h1>
+    <p>此页面用于手动测试 SSE 连接、重连逻辑和状态同步功能。</p>
+
+    <div class="test-section">
+        <h3>连接状态</h3>
+        <div id="connection-status" class="status info">未连接</div>
+        <div>重连次数: <span id="reconnect-count">0</span> / 3</div>
+        <button id="connect-btn" onclick="connectSSE()">连接 SSE</button>
+        <button id="disconnect-btn" onclick="disconnectSSE()" disabled>断开连接</button>
+        <button id="simulate-error-btn" onclick="simulateError()" disabled>模拟连接错误</button>
+    </div>
+
+    <div class="test-section">
+        <h3>事件测试</h3>
+        <button onclick="simulateEvent('stream_start')">模拟 stream_start</button>
+        <button onclick="simulateEvent('stream_chunk')">模拟 stream_chunk</button>
+        <button onclick="simulateEvent('stream_end')">模拟 stream_end</button>
+        <button onclick="simulateEvent('status_change')">模拟 status_change</button>
+    </div>
+
+    <div class="test-section">
+        <h3>事件日志</h3>
+        <button onclick="clearLog()">清空日志</button>
+        <div id="log"></div>
+    </div>
+
+    <script>
+        let eventSource = null;
+        let reconnectAttempts = 0;
+        const maxReconnectAttempts = 3;
+        const reconnectInterval = 3000;
+
+        function log(message) {
+            const logElement = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            logElement.textContent += `[${timestamp}] ${message}\n`;
+            logElement.scrollTop = logElement.scrollHeight;
+        }
+
+        function updateConnectionStatus(status, className) {
+            const statusElement = document.getElementById('connection-status');
+            statusElement.textContent = status;
+            statusElement.className = `status ${className}`;
+        }
+
+        function updateReconnectCount() {
+            document.getElementById('reconnect-count').textContent = reconnectAttempts;
+        }
+
+        function updateButtons(connected) {
+            document.getElementById('connect-btn').disabled = connected;
+            document.getElementById('disconnect-btn').disabled = !connected;
+            document.getElementById('simulate-error-btn').disabled = !connected;
+        }
+
+        function connectSSE() {
+            if (eventSource) {
+                eventSource.close();
+            }
+
+            log('正在连接 SSE...');
+            updateConnectionStatus('连接中...', 'info');
+
+            // 模拟连接到 /api/events
+            eventSource = new EventSource('/api/events');
+
+            eventSource.onopen = function(event) {
+                log('SSE 连接成功建立');
+                updateConnectionStatus('已连接', 'success');
+                updateButtons(true);
+                
+                // 重置重连次数
+                reconnectAttempts = 0;
+                updateReconnectCount();
+            };
+
+            eventSource.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    log(`收到事件: ${data.type} - ${JSON.stringify(data.payload)}`);
+                    
+                    // 模拟不同事件的处理
+                    switch(data.type) {
+                        case 'stream_start':
+                            log('开始流式生成');
+                            break;
+                        case 'stream_chunk':
+                            log(`流式内容: ${data.payload.chunk}`);
+                            break;
+                        case 'stream_end':
+                            log('流式生成结束 - 刷新消息列表');
+                            break;
+                        case 'status_change':
+                            log(`会话状态变更: ${data.payload.status} - 更新会话状态`);
+                            break;
+                    }
+                } catch (e) {
+                    log(`解析事件数据失败: ${e.message}`);
+                }
+            };
+
+            eventSource.onerror = function(event) {
+                log(`SSE 连接错误: readyState=${eventSource.readyState}`);
+                
+                if (eventSource.readyState === EventSource.CLOSED) {
+                    updateConnectionStatus('连接已断开', 'error');
+                    updateButtons(false);
+                    
+                    // 实现重连逻辑
+                    if (reconnectAttempts < maxReconnectAttempts) {
+                        reconnectAttempts++;
+                        updateReconnectCount();
+                        
+                        log(`准备第 ${reconnectAttempts} 次重连 (${reconnectInterval}ms 后)`);
+                        
+                        setTimeout(() => {
+                            log(`开始第 ${reconnectAttempts} 次重连`);
+                            connectSSE();
+                        }, reconnectInterval);
+                    } else {
+                        log('达到最大重连次数，停止重连');
+                        updateConnectionStatus('连接失败', 'error');
+                        
+                        // 显示错误提示 (模拟 toast)
+                        alert('连接已断开，请刷新页面重试');
+                    }
+                }
+            };
+        }
+
+        function disconnectSSE() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+                log('手动断开 SSE 连接');
+                updateConnectionStatus('已断开', 'info');
+                updateButtons(false);
+            }
+        }
+
+        function simulateError() {
+            if (eventSource) {
+                log('模拟连接错误...');
+                // 强制关闭连接来模拟错误
+                eventSource.close();
+            }
+        }
+
+        function simulateEvent(eventType) {
+            if (!eventSource || eventSource.readyState !== EventSource.OPEN) {
+                log('请先建立 SSE 连接');
+                return;
+            }
+
+            // 模拟不同类型的事件数据
+            let eventData;
+            switch(eventType) {
+                case 'stream_start':
+                    eventData = {
+                        type: 'stream_start',
+                        payload: { session_id: 'test-session', role_name: '测试角色' }
+                    };
+                    break;
+                case 'stream_chunk':
+                    eventData = {
+                        type: 'stream_chunk',
+                        payload: { session_id: 'test-session', chunk: '这是一段测试内容...' }
+                    };
+                    break;
+                case 'stream_end':
+                    eventData = {
+                        type: 'stream_end',
+                        payload: { session_id: 'test-session' }
+                    };
+                    break;
+                case 'status_change':
+                    eventData = {
+                        type: 'status_change',
+                        payload: { id: 'test-session', status: 'stopped' }
+                    };
+                    break;
+            }
+
+            log(`模拟发送事件: ${eventType}`);
+            
+            // 模拟接收到事件 (实际应用中这些事件来自服务器)
+            const simulatedEvent = new MessageEvent('message', {
+                data: JSON.stringify(eventData)
+            });
+            
+            if (eventSource.onmessage) {
+                eventSource.onmessage(simulatedEvent);
+            }
+        }
+
+        function clearLog() {
+            document.getElementById('log').textContent = '';
+        }
+
+        // 页面加载时的说明
+        log('SSE 状态同步测试页面已加载');
+        log('点击"连接 SSE"开始测试');
+        log('注意: 由于没有实际的后端服务，连接会失败，但可以观察重连逻辑');
+    </script>
+</body>
+</html>
